@@ -24,7 +24,8 @@ const cliente = validarCliente('acme', {
 test('leiaute por ambiente e data', () => {
   assert.equal(leiauteDe(false, '2026-11-25'), 'nt009');
   assert.equal(leiauteDe(true, '2026-11-30'), 'nt004');
-  assert.equal(leiauteDe(true, '2026-12-01'), 'nt009');
+  assert.equal(leiauteDe(true, '2026-12-06'), 'nt004'); // virada adiada de 01/12 para 07/12
+  assert.equal(leiauteDe(true, '2026-12-07'), 'nt009');
 });
 
 for (const layout of ['nt004', 'nt009'] as Layout[]) {
