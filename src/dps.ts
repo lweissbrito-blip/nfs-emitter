@@ -4,7 +4,9 @@ import {
   EnvioMDIC,
   MecanismoApoioComExPrestador,
   MecanismoApoioComExTomador,
-  ModoPrestacao,
+  IndicadorDestinatario,
+  ModoPrestacaoNt004,
+  ModoPrestacaoNt009,
   MovimentacaoTemporariaBens,
   OpcaoSimplesNacional,
   RegimeApuracaoSimplesNacional,
@@ -152,6 +154,18 @@ export function montarDps(d: DadosNota): NotaMontada {
 
   // Campos comuns aos dois leiautes. Na NT 009 a única diferença que nos afeta é
   // `finNFSe` (finalidade: 0 = NFS-e regular) logo depois de tpEmit.
+  // Grupo de comércio exterior. O código 1 (transfronteiriço) é o mesmo nos dois
+  // leiautes; 3 e 4 trocaram de sentido na NT 009.
+  const comExtComum = {
+    mdPrestacao: ce.modoPrestacao as ModoPrestacaoNt004 & ModoPrestacaoNt009,
+    vincPrest: ce.vinculo as VinculoPrestacao,
+    tpMoeda: cliente.codigoMoedaBacen,
+    mecAFComexP: ce.mecanismoApoioPrestador as MecanismoApoioComExPrestador,
+    mecAFComexT: ce.mecanismoApoioTomador as MecanismoApoioComExTomador,
+    movTempBens: MovimentacaoTemporariaBens.Nao,
+    mdic: ce.enviarMDIC as EnvioMDIC,
+  };
+
   const infDPS = {
       Id: idDps,
       tpAmb: d.producao ? TipoAmbienteDps.Producao : TipoAmbienteDps.Homologacao,
@@ -184,16 +198,7 @@ export function montarDps(d: DadosNota): NotaMontada {
           xDescServ: d.descricao,
           cNBS: cliente.servico.codigoNBS,
         },
-        comExt: {
-          mdPrestacao: ce.modoPrestacao as ModoPrestacao,
-          vincPrest: ce.vinculo as VinculoPrestacao,
-          tpMoeda: cliente.codigoMoedaBacen,
-          vServMoeda: arred2(d.valorMoeda),
-          mecAFComexP: ce.mecanismoApoioPrestador as MecanismoApoioComExPrestador,
-          mecAFComexT: ce.mecanismoApoioTomador as MecanismoApoioComExTomador,
-          movTempBens: MovimentacaoTemporariaBens.Nao,
-          mdic: ce.enviarMDIC as EnvioMDIC,
-        },
+        comExt: { ...comExtComum, vServMoeda: arred2(d.valorMoeda) }, // leiaute NT 004
         infoCompl: { xInfComp: infoComplementar },
       },
       valores: {
@@ -216,7 +221,18 @@ export function montarDps(d: DadosNota): NotaMontada {
       break;
     case 'nt009':
       // O serializer da lib escreve os campos na ordem do XSD.
-      dps = { layout: 'nt009', versao: '1.01', infDPS: { ...infDPS, finNFSe: FinalidadeNFSe.Regular } };
+      dps = {
+        layout: 'nt009',
+        versao: '1.01',
+        infDPS: {
+          ...infDPS,
+          // NT 009: vServMoeda saiu; o valor na moeda estrangeira vai em vFatura (total da fatura).
+          serv: { ...infDPS.serv, comExt: { ...comExtComum, vFatura: arred2(d.valorMoeda) } },
+          finNFSe: FinalidadeNFSe.Regular,
+          // O tomador (cliente no exterior) é o próprio destinatário do serviço.
+          indDest: IndicadorDestinatario.TomadorEhDestinatario,
+        },
+      };
       break;
     default:
       throw new Error(`Leiaute desconhecido: ${String(d.layout)}`);

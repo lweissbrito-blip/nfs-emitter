@@ -44,8 +44,15 @@ for (const layout of ['nt004', 'nt009'] as Layout[]) {
     try {
       const r = await api.emitirDpsPronta(nota.dps as never, { dryRun: true, skipCepValidation: true });
       const xml = r.xmlDpsAssinado;
-      if (layout === 'nt009') assert.match(xml, /<tpEmit>1<\/tpEmit><finNFSe>0<\/finNFSe><cLocEmi>/);
-      else assert.doesNotMatch(xml, /finNFSe/);
+      if (layout === 'nt009') {
+        assert.match(xml, /<tpEmit>1<\/tpEmit><finNFSe>0<\/finNFSe><cLocEmi>/);
+        assert.match(xml, /<indDest>0<\/indDest>/);
+        assert.match(xml, /<vFatura>417<\/vFatura>/); // NT 009 release 2: vServMoeda → vFatura
+        assert.doesNotMatch(xml, /vServMoeda/);
+      } else {
+        assert.doesNotMatch(xml, /finNFSe/);
+        assert.match(xml, /<vServMoeda>417<\/vServMoeda>/);
+      }
       assert.match(xml, /<vServ>2455<\/vServ>/);
     } finally {
       await api.close();

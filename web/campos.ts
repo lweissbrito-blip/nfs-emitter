@@ -118,7 +118,7 @@ export const CAMPOS_CLIENTE: Campo[] = [
     nome: 'comercioExterior.modoPrestacao',
     rotulo: 'Modo de prestação',
     padrao: '1',
-    ajuda: '1 = transfronteiriço (você no Brasil, cliente lá fora). Só mude se o contador pedir.',
+    ajuda: '1 = transfronteiriço (você no Brasil, cliente lá fora). Só mude se o contador pedir. Atenção: a partir de 07/12/2026 (NT 009), 3 = movimento temporário de pessoas físicas e 4 = consumo no exterior (antes era o contrário).',
     avancado: true,
   },
   { nome: 'comercioExterior.vinculo', rotulo: 'Vínculo entre as partes', padrao: '0', ajuda: '0 = sem vínculo.', avancado: true },
