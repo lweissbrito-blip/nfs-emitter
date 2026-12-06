@@ -4,7 +4,9 @@ import {
   EnvioMDIC,
   MecanismoApoioComExPrestador,
   MecanismoApoioComExTomador,
-  ModoPrestacao,
+  IndicadorDestinatario,
+  ModoPrestacaoNt004,
+  ModoPrestacaoNt009,
   MovimentacaoTemporariaBens,
   OpcaoSimplesNacional,
   RegimeApuracaoSimplesNacional,
@@ -14,11 +16,13 @@ import {
   TipoRetISSQN,
   TipoTribISSQN,
   VinculoPrestacao,
+  FinalidadeNFSe,
   type DPS,
-  type InfoPessoa,
+  type InfoPessoaNt004,
+  type Layout,
 } from 'open-nfse';
-import type { Cliente, Empresa } from './config.js';
-import type { Cotacao } from './cotacao.js';
+import type { Cliente, Empresa } from './validacao';
+import type { Cotacao } from './cotacao';
 
 export const VERSAO_APP = 'lweiss-emissor/1.0';
 
@@ -72,6 +76,8 @@ export function preencherDescricao(modelo: string, competenciaIso: string): stri
 }
 
 export interface DadosNota {
+  /** Leiaute da DPS (ver src/leiaute.ts) — tem que ser o mesmo do NfseClient. */
+  layout: Layout;
   empresa: Empresa;
   cliente: Cliente;
   nDPS: string;
@@ -116,7 +122,7 @@ export function montarDps(d: DadosNota): NotaMontada {
   });
 
   const e = cliente.endereco;
-  const toma: InfoPessoa = {
+  const toma: InfoPessoaNt004 = {
     identificador: cliente.nif ? { NIF: cliente.nif } : { cNaoNIF: CodigoNaoNif.NaoExigido },
     xNome: latin1(cliente.nome),
     end: {
@@ -146,9 +152,21 @@ export function montarDps(d: DadosNota): NotaMontada {
 
   const ce = cliente.comercioExterior;
 
-  const dps: DPS = {
-    versao: '1.01',
-    infDPS: {
+  // Campos comuns aos dois leiautes. Na NT 009 a única diferença que nos afeta é
+  // `finNFSe` (finalidade: 0 = NFS-e regular) logo depois de tpEmit.
+  // Grupo de comércio exterior. O código 1 (transfronteiriço) é o mesmo nos dois
+  // leiautes; 3 e 4 trocaram de sentido na NT 009.
+  const comExtComum = {
+    mdPrestacao: ce.modoPrestacao as ModoPrestacaoNt004 & ModoPrestacaoNt009,
+    vincPrest: ce.vinculo as VinculoPrestacao,
+    tpMoeda: cliente.codigoMoedaBacen,
+    mecAFComexP: ce.mecanismoApoioPrestador as MecanismoApoioComExPrestador,
+    mecAFComexT: ce.mecanismoApoioTomador as MecanismoApoioComExTomador,
+    movTempBens: MovimentacaoTemporariaBens.Nao,
+    mdic: ce.enviarMDIC as EnvioMDIC,
+  };
+
+  const infDPS = {
       Id: idDps,
       tpAmb: d.producao ? TipoAmbienteDps.Producao : TipoAmbienteDps.Homologacao,
       // 1 min de folga: a Receita rejeita dhEmi "no futuro" (E0008) se o relógio estiver adiantado.
@@ -180,16 +198,7 @@ export function montarDps(d: DadosNota): NotaMontada {
           xDescServ: d.descricao,
           cNBS: cliente.servico.codigoNBS,
         },
-        comExt: {
-          mdPrestacao: ce.modoPrestacao as ModoPrestacao,
-          vincPrest: ce.vinculo as VinculoPrestacao,
-          tpMoeda: cliente.codigoMoedaBacen,
-          vServMoeda: arred2(d.valorMoeda),
-          mecAFComexP: ce.mecanismoApoioPrestador as MecanismoApoioComExPrestador,
-          mecAFComexT: ce.mecanismoApoioTomador as MecanismoApoioComExTomador,
-          movTempBens: MovimentacaoTemporariaBens.Nao,
-          mdic: ce.enviarMDIC as EnvioMDIC,
-        },
+        comExt: { ...comExtComum, vServMoeda: arred2(d.valorMoeda) }, // leiaute NT 004
         infoCompl: { xInfComp: infoComplementar },
       },
       valores: {
@@ -203,8 +212,31 @@ export function montarDps(d: DadosNota): NotaMontada {
           totTrib: { pTotTribSN: arred2(empresa.aliquotaSimplesAproximada) },
         },
       },
-    },
   };
+
+  let dps: DPS;
+  switch (d.layout) {
+    case 'nt004':
+      dps = { layout: 'nt004', versao: '1.01', infDPS };
+      break;
+    case 'nt009':
+      // O serializer da lib escreve os campos na ordem do XSD.
+      dps = {
+        layout: 'nt009',
+        versao: '1.01',
+        infDPS: {
+          ...infDPS,
+          // NT 009: vServMoeda saiu; o valor na moeda estrangeira vai em vFatura (total da fatura).
+          serv: { ...infDPS.serv, comExt: { ...comExtComum, vFatura: arred2(d.valorMoeda) } },
+          finNFSe: FinalidadeNFSe.Regular,
+          // O tomador (cliente no exterior) é o próprio destinatário do serviço.
+          indDest: IndicadorDestinatario.TomadorEhDestinatario,
+        },
+      };
+      break;
+    default:
+      throw new Error(`Leiaute desconhecido: ${String(d.layout)}`);
+  }
 
   return { dps, idDps, valorReais, infoComplementar };
 }
